@@ -1,14 +1,14 @@
 """
 Coding assignment 2:Dijkstra's shortest path on the pixels of an image.
-adds drawing the path on the picture.
+makes it expensive to walk OFF a vessel, and lets you reset to choose new points.
 
   - Our pictures are retinal images from the DRIVE dataset. We want to trace a blood vessel
   - A picture is a grid of pixels. Each pixel has a brightness from 0 (black) to 255 (white).
   - Think of every pixel as a spot (node). You can walk to the 8 pixels around it:
     up, down, left, right (step length 1) and the 4 diagonals (step length 1.414, because a diagonal is longer).
-  - Walking ONTO a pixel costs  step length x (1 + brightness). In the green part of a retinal picture the
-    blood vessels are DARK, so vessels are cheap and the bright background is expensive.
-    (The "1 +" makes sure a step never costs zero.)
+  - Walking ONTO a pixel costs  step length x (the cost of that pixel). In the green part of a retinal picture the
+    blood vessels are DARKER than the pixels around them. A pixel darker than its surroundings is a vessel and is cheap.
+    Any other pixel is expensive, so the path stays on the vessel.
   - Dijkstra's algorithm finds the cheapest walk from a start pixel to an end pixel.
   - A heap (priority queue) always gives us the spot with the smallest cost so far.
 """
@@ -16,14 +16,23 @@ import heapq
 
 import matplotlib.pyplot as plt
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 # The image to use: one retinal image from the DRIVE dataset.
 IMAGE_FILE_PATH = "image.jpg"
 
-VESSELS_ARE_DARK = True
 # Length of a diagonal step: the square root of 2.
 DIAGONAL_STEP_LENGTH = 2 ** 0.5
+# How far around a pixel we look to get the average brightness of its surroundings.
+BLUR_RADIUS = 10
+# A pixel this much darker than its surroundings counts as a clear vessel.
+FULL_VESSEL_DARKNESS = 20
+# Extra cost for a pixel that is NOT on a vessel. Bigger = the path stays on the vessel more.
+OFF_VESSEL_PENALTY = 50
+# Pixels darker than this are the black area outside the round picture.
+OUTSIDE_BRIGHTNESS = 20
+# The cost of the black area outside the picture. Very big, so the path never goes there.
+OUTSIDE_COST = 10000
 
 def load_image_as_grid(image_file_path):
     """Open an image file and turn it into a 2D grid of brightness numbers (0 = black, 255 = white).
@@ -36,12 +45,20 @@ def load_image_as_grid(image_file_path):
     green_part = all_colors[:, :, 1]
     return green_part
 
-def cost_of_stepping_onto(pixel_brightness):
-    """How much it costs to walk onto a pixel (before we multiply by the step length).
-    Vessels are dark, so dark = cheap:  1 + brightness."""
-    if VESSELS_ARE_DARK:
-        return 1 + int(pixel_brightness)
-    return 1 + (255 - int(pixel_brightness))
+def make_cost_grid(brightness_grid):
+    """Make a grid with the cost of walking onto each pixel (before we multiply by the step length)."""
+    # blur the picture: each blurred pixel is the average brightness of its surroundings
+    blurred_picture = Image.fromarray(brightness_grid).filter(ImageFilter.BoxBlur(BLUR_RADIUS))
+    surroundings_brightness = np.array(blurred_picture).astype(float)
+    # a vessel is darker than its surroundings
+    darkness = surroundings_brightness - brightness_grid
+    # vessel score: 0 = not a vessel, 1 = clearly a vessel
+    vessel_score = np.clip(darkness / FULL_VESSEL_DARKNESS, 0, 1)
+    # a clear vessel costs 1, a pixel that is not a vessel costs 1 + OFF_VESSEL_PENALTY
+    cost_grid = 1 + OFF_VESSEL_PENALTY * (1 - vessel_score)
+    # the black area outside the round picture must never be used
+    cost_grid[brightness_grid < OUTSIDE_BRIGHTNESS] = OUTSIDE_COST
+    return cost_grid
 
 def get_neighbors(row, column, number_of_rows, number_of_columns):
     """Return the pixels around (row, column) that we can walk to, as a list of
@@ -61,10 +78,10 @@ def get_neighbors(row, column, number_of_rows, number_of_columns):
             neighbor_list.append((new_row, new_column, step_length))
     return neighbor_list
 
-def find_cheapest_path(brightness_grid, start_pixel, end_pixel):
+def find_cheapest_path(cost_grid, start_pixel, end_pixel):
     """Dijkstra's algorithm. Returns (total_cost, path).
     The path is a list of (row, column) pixels from the start to the end."""
-    number_of_rows, number_of_columns = brightness_grid.shape
+    number_of_rows, number_of_columns = cost_grid.shape
     # the cheapest cost we found so far to reach each pixel (infinity = not reached yet)
     cheapest_cost_so_far = np.full((number_of_rows, number_of_columns), np.inf)
     cheapest_cost_so_far[start_pixel] = 0
@@ -83,7 +100,7 @@ def find_cheapest_path(brightness_grid, start_pixel, end_pixel):
         if current_pixel == end_pixel:
             break
         for neighbor_row, neighbor_column, step_length in get_neighbors(row, column, number_of_rows, number_of_columns):
-            new_cost = cost_so_far + step_length * cost_of_stepping_onto(brightness_grid[neighbor_row, neighbor_column])
+            new_cost = cost_so_far + step_length * cost_grid[neighbor_row, neighbor_column]
             if new_cost < cheapest_cost_so_far[neighbor_row, neighbor_column]:
                 # found a cheaper way to this neighbor, so remember it
                 cheapest_cost_so_far[neighbor_row, neighbor_column] = new_cost
@@ -123,8 +140,14 @@ def draw_path(brightness_grid, path):
 
 if __name__ == "__main__":
     brightness_grid = load_image_as_grid(IMAGE_FILE_PATH)
-    start_pixel, end_pixel = ask_user_to_click_start_and_end(brightness_grid)
-    total_cost, path = find_cheapest_path(brightness_grid, start_pixel, end_pixel)
-    print("start pixel (row, column):", start_pixel, " end pixel:", end_pixel)
-    print(f"total cost = {total_cost:.1f}, path has {len(path)} pixels")
-    draw_path(brightness_grid, path)
+    cost_grid = make_cost_grid(brightness_grid)
+    while True:
+        start_pixel, end_pixel = ask_user_to_click_start_and_end(brightness_grid)
+        total_cost, path = find_cheapest_path(cost_grid, start_pixel, end_pixel)
+        print("start pixel (row, column):", start_pixel, " end pixel:", end_pixel)
+        print(f"total cost = {total_cost:.1f}, path has {len(path)} pixels")
+        draw_path(brightness_grid, path)
+        # RESET: after you close the picture window, you can choose new points
+        answer = input("Press Enter to reset and choose new points, or type q to quit: ")
+        if answer == "q":
+            break
