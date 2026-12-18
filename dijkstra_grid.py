@@ -1,6 +1,7 @@
 """
 Coding assignment 2:Dijkstra's shortest path on the pixels of an image.
-adds Dijkstra with a heap, the path, and clicking the start and end points.
+adds drawing the path on the picture.
+
   - Our pictures are retinal images from the DRIVE dataset. We want to trace a blood vessel
   - A picture is a grid of pixels. Each pixel has a brightness from 0 (black) to 255 (white).
   - Think of every pixel as a spot (node). You can walk to the 8 pixels around it:
@@ -12,6 +13,7 @@ adds Dijkstra with a heap, the path, and clicking the start and end points.
   - A heap (priority queue) always gives us the spot with the smallest cost so far.
 """
 import heapq
+
 import matplotlib.pyplot as plt
 import numpy as np
 from PIL import Image
@@ -108,9 +110,21 @@ def ask_user_to_click_start_and_end(brightness_grid):
     end_pixel = (int(round(clicked_points[1][1])), int(round(clicked_points[1][0])))
     return start_pixel, end_pixel
 
+def draw_path(brightness_grid, path):
+    """Draw the path in red on top of the picture, save it as path.png, and show it."""
+    path_rows = [pixel[0] for pixel in path]
+    path_columns = [pixel[1] for pixel in path]
+    plt.imshow(brightness_grid, cmap="gray")
+    # x is the column, y is the row
+    plt.plot(path_columns, path_rows, "r-")
+    plt.axis("off")
+    plt.savefig("path.png")
+    plt.show()
+
 if __name__ == "__main__":
     brightness_grid = load_image_as_grid(IMAGE_FILE_PATH)
     start_pixel, end_pixel = ask_user_to_click_start_and_end(brightness_grid)
     total_cost, path = find_cheapest_path(brightness_grid, start_pixel, end_pixel)
     print("start pixel (row, column):", start_pixel, " end pixel:", end_pixel)
     print(f"total cost = {total_cost:.1f}, path has {len(path)} pixels")
+    draw_path(brightness_grid, path)
